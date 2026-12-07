@@ -1,0 +1,16 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+*.log
+.idea/
+.DS_Store
+gradle/wrapper/*.zip
+google-services.json
+/respaldos/
+/respaldos_catalogo/
+/respaldos_identidad_condor/
+*.bak*

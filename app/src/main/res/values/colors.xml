@@ -1,0 +1,8 @@
+<resources>
+    <color name="condor_green">#39833C</color>
+    <color name="condor_yellow">#E5D900</color>
+    <color name="condor_orange">#B45309</color>
+    <color name="condor_cream">#FFF8ED</color>
+    <color name="condor_dark">#382316</color>
+    <color name="condor_launcher_background">#39833C</color>
+</resources>
