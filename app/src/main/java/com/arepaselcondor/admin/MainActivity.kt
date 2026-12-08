@@ -80,14 +80,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val Green = Color(0xFF39833C)
-private val GreenDark = Color(0xFF1B4D20)
-private val Lime = Color(0xFFE5D900)
-private val Orange = Color(0xFFB45309)
-private val OrangeLight = Color(0xFFD97706)
-private val Cream = Color(0xFFFFF8ED)
-private val Ink = Color(0xFF382316)
-private val HeaderBrush = Brush.verticalGradient(listOf(GreenDark, Green))
+internal val Green = Color(0xFF39833C)
+internal val GreenDark = Color(0xFF1B4D20)
+internal val Lime = Color(0xFFE5D900)
+internal val Orange = Color(0xFFB45309)
+internal val OrangeLight = Color(0xFFD97706)
+internal val Cream = Color(0xFFFFF8ED)
+internal val Ink = Color(0xFF382316)
+internal val HeaderBrush = Brush.verticalGradient(listOf(GreenDark, Green))
 
 private fun statusColor(code: String): Color = when (code) {
     "pending" -> Color(0xFFF59E0B)
@@ -147,11 +147,28 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AdminApp() {
     var session by remember { mutableStateOf<Session?>(null) }
+    var showProducts by remember { mutableStateOf(false) }
     val current = session
     if (current == null) {
-        LoginScreen(onLoggedIn = { session = it })
+        LoginScreen(onLoggedIn = {
+            session = it
+            showProducts = false
+        })
     } else {
-        OrdersScreen(session = current, onLogout = { session = null })
+        Box(modifier = Modifier.fillMaxSize()) {
+            OrdersScreen(
+                session = current,
+                onLogout = { session = null },
+                onOpenProducts = { showProducts = true }
+            )
+            if (showProducts) {
+                ProductsScreen(
+                    session = current,
+                    onBack = { showProducts = false },
+                    onLogout = { session = null }
+                )
+            }
+        }
     }
 }
 
@@ -452,7 +469,7 @@ fun LoginScreen(onLoggedIn: (Session) -> Unit) {
 // -------------------------------------------------------------------- Pedidos
 
 @Composable
-fun OrdersScreen(session: Session, onLogout: () -> Unit) {
+fun OrdersScreen(session: Session, onLogout: () -> Unit, onOpenProducts: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -685,6 +702,11 @@ fun OrdersScreen(session: Session, onLogout: () -> Unit) {
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     HeaderAction("Salir", onLogout)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TabPill("📋 Pedidos", true) { }
+                    TabPill("🥖 Productos", false, onOpenProducts)
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

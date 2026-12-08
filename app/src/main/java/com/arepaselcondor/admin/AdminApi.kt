@@ -63,6 +63,19 @@ data class Order(
         }
 }
 
+data class Product(
+    val id: String,
+    val sku: String,
+    val name: String,
+    val category: String,
+    val saleUnit: String, // unit | package | pound
+    val unitsPerSale: Int,
+    val priceCop: Int,
+    val active: Boolean,
+    val sortOrder: Int,
+    val imageUrl: String?
+)
+
 private fun JSONObject.str(name: String): String =
     if (isNull(name)) "" else optString(name, "")
 
@@ -71,6 +84,9 @@ object AdminApi {
 
     // Clave pública (publishable). No es secreta; la seguridad la da RLS.
     private const val PUBLISHABLE_KEY = "sb_publishable_01Qeo8Qwqge7WLf-h1czpA_1yHqm9jo"
+
+    private const val IMAGE_BUCKET = "product-images"
+    private const val IMAGE_PUBLIC_PREFIX = "/storage/v1/object/public/product-images/"
 
     private fun errorText(text: String, code: Int): String {
         try {
@@ -111,6 +127,35 @@ object AdminApi {
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw ApiException(code, errorText(text, code))
+            return text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun callBinary(
+        method: String,
+        path: String,
+        token: String,
+        bytes: ByteArray,
+        contentType: String
+    ): String {
+        val conn = URL(BASE_URL + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15000
+            conn.readTimeout = 60000
+            conn.setRequestProperty("apikey", PUBLISHABLE_KEY)
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.setRequestProperty("Content-Type", contentType)
+            conn.setRequestProperty("Cache-Control", "max-age=31536000")
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
@@ -261,6 +306,98 @@ object AdminApi {
                 JSONObject().put("status", status).toString(),
                 "return=minimal"
             )
+        }
+    }
+
+    private fun parseProduct(o: JSONObject): Product =
+        Product(
+            id = o.getString("id"),
+            sku = o.str("sku"),
+            name = o.str("name"),
+            category = o.str("category"),
+            saleUnit = o.str("sale_unit"),
+            unitsPerSale = o.optInt("units_per_sale", 1),
+            priceCop = o.optInt("price_cop"),
+            active = o.optBoolean("active", true),
+            sortOrder = o.optInt("sort_order"),
+            imageUrl = if (o.isNull("image_url")) null else o.getString("image_url")
+        )
+
+    suspend fun fetchProducts(session: Session): List<Product> =
+        withAuth(session) { token ->
+            val select = "id,sku,name,category,sale_unit,units_per_sale,price_cop," +
+                "active,sort_order,image_url"
+            val arr = JSONArray(
+                call(
+                    "GET",
+                    "/rest/v1/products?select=$select&order=sort_order.asc,name.asc",
+                    token
+                )
+            )
+            (0 until arr.length()).map { i -> parseProduct(arr.getJSONObject(i)) }
+        }
+
+    /** Crea (isNew) o actualiza un producto y devuelve la fila guardada. */
+    suspend fun saveProduct(session: Session, product: Product, isNew: Boolean): Product =
+        withAuth(session) { token ->
+            val body = JSONObject()
+                .put("name", product.name)
+                .put("category", product.category)
+                .put("sale_unit", product.saleUnit)
+                .put("units_per_sale", product.unitsPerSale)
+                .put("price_cop", product.priceCop)
+                .put("active", product.active)
+                .put("sort_order", product.sortOrder)
+            val text = if (isNew) {
+                body.put("sku", product.sku)
+                call("POST", "/rest/v1/products", token, body.toString(), "return=representation")
+            } else {
+                call(
+                    "PATCH",
+                    "/rest/v1/products?id=eq.${product.id}",
+                    token,
+                    body.toString(),
+                    "return=representation"
+                )
+            }
+            val arr = JSONArray(text)
+            if (arr.length() == 0) {
+                throw ApiException(403, "No se pudo guardar el producto (sin permiso).")
+            }
+            parseProduct(arr.getJSONObject(0))
+        }
+
+    suspend fun setProductImage(session: Session, productId: String, url: String?) {
+        withAuth(session) { token ->
+            call(
+                "PATCH",
+                "/rest/v1/products?id=eq.$productId",
+                token,
+                JSONObject().put("image_url", url ?: JSONObject.NULL).toString(),
+                "return=minimal"
+            )
+        }
+    }
+
+    /** Sube la foto (JPEG ya comprimido) y devuelve su dirección pública. */
+    suspend fun uploadProductImage(session: Session, productId: String, bytes: ByteArray): String =
+        withAuth(session) { token ->
+            val path = "$productId/${System.currentTimeMillis()}.jpg"
+            callBinary("POST", "/storage/v1/object/$IMAGE_BUCKET/$path", token, bytes, "image/jpeg")
+            BASE_URL + IMAGE_PUBLIC_PREFIX + path
+        }
+
+    /** Borra el archivo anterior; si falla no importa, solo queda un archivo huérfano. */
+    suspend fun deleteProductImageFile(session: Session, imageUrl: String) {
+        val index = imageUrl.indexOf(IMAGE_PUBLIC_PREFIX)
+        if (index < 0) return
+        val path = imageUrl.substring(index + IMAGE_PUBLIC_PREFIX.length)
+        try {
+            withAuth(session) { token ->
+                call("DELETE", "/storage/v1/object/$IMAGE_BUCKET/$path", token)
+            }
+        } catch (e: ApiException) {
+            // Se ignora a propósito.
         }
     }
 

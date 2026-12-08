@@ -17,6 +17,14 @@ Paquete: `com.arepaselcondor.admin` (independiente de la app del cliente).
   - PDF: listo para imprimir.
   Los archivos se comparten con el menú de Android (WhatsApp, correo, Drive, Descargas...).
 
+## Productos y fotos (versión 1.1.0)
+- Pestaña "Productos": lista del menú agrupada por categoría, con foto, precio y estado.
+- Editar nombre, categoría, forma de venta (unidad, paquete o libra), unidades por paquete, precio, orden y visibilidad.
+- Agregar productos nuevos. Los productos no se borran: se ocultan, para conservar el historial de pedidos.
+- Una foto por producto: se elige de la galería, se reduce a 900 px y se sube a Supabase Storage (bucket público `product-images`).
+- Los cambios de precio solo afectan pedidos nuevos; cada pedido guarda el precio con el que se registró.
+- SQL aplicado en Supabase: `docs/sql/`.
+
 ## Compilar en Termux
     cd ~/ArepasElCondorAdmin
     bash ./gradlew --no-daemon assembleDebug
